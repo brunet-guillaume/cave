@@ -438,7 +438,7 @@ fn install_steam(app: AppHandle) -> Result<String, String> {
 }
 
 /// Launches an application on a separate thread: the page is told when it
-/// closes by "app-exited".
+/// closes by "app-exited", with a message.
 #[tauri::command]
 fn launch_app(app: AppHandle, bottle: String, id: String) -> Result<(), String> {
     let b = Bottle::load(&bottle).map_err(text)?;
@@ -449,7 +449,7 @@ fn launch_app(app: AppHandle, bottle: String, id: String) -> Result<(), String> 
             Ok(_) => tr!("{} s'est fermé", "{} has closed", target.name),
             Err(e) => tr!("Échec du lancement de {} : {e:#}", "Could not start {}: {e:#}", target.name),
         };
-        let _ = app.emit("app-exited", outcome);
+        let _ = app.emit("app-exited", Some(outcome));
     });
     Ok(())
 }
@@ -476,7 +476,9 @@ async fn quit_game(bottle: String, store: String, id: String) -> Result<(), Stri
 }
 
 /// Launches a game through its launcher (Steam or Epic), on a separate
-/// thread (like launch_app).
+/// thread (like launch_app). When the launcher was already open, the copy
+/// started here hands it the game and quits at once: that says nothing about
+/// the launcher or the game, so only an error makes a message.
 #[tauri::command]
 fn play(app: AppHandle, bottle: String, store: String, id: String) -> Result<(), String> {
     let b = Bottle::load(&bottle).map_err(text)?;
@@ -484,10 +486,9 @@ fn play(app: AppHandle, bottle: String, store: String, id: String) -> Result<(),
     if store == "epic" {
         let game = epic::find(&b, &id).map_err(text)?;
         std::thread::spawn(move || {
-            let outcome = match epic::play(&b, &game, true) {
-                Ok(_) => tr!("L'Epic Games Launcher s'est fermé", "The Epic Games Launcher has closed"),
-                Err(e) => tr!("Échec du lancement de {} : {e:#}", "Could not start {}: {e:#}", game.name),
-            };
+            let outcome = epic::play(&b, &game, true)
+                .err()
+                .map(|e| tr!("Échec du lancement de {} : {e:#}", "Could not start {}: {e:#}", game.name));
             let _ = app.emit("app-exited", outcome);
         });
         return Ok(());
@@ -495,10 +496,9 @@ fn play(app: AppHandle, bottle: String, store: String, id: String) -> Result<(),
     let game = games::find(&b, &id).map_err(text)?;
     show_steam_questions(&app, steam::LaunchWatch::new(&b, game.appid), bottle);
     std::thread::spawn(move || {
-        let outcome = match games::play(&b, &game, true) {
-            Ok(_) => tr!("Steam s'est fermé", "Steam has closed"),
-            Err(e) => tr!("Échec du lancement de {} : {e:#}", "Could not start {}: {e:#}", game.name),
-        };
+        let outcome = games::play(&b, &game, true)
+            .err()
+            .map(|e| tr!("Échec du lancement de {} : {e:#}", "Could not start {}: {e:#}", game.name));
         let _ = app.emit("app-exited", outcome);
     });
     Ok(())

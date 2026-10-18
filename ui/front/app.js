@@ -808,8 +808,10 @@ listen("install-empty", async ({ payload: [bottle, path, file, isNew] }) => {
   }
 });
 
+// A program has closed (message), or a game launch went through its
+// launcher (no message, unless it failed).
 listen("app-exited", ({ payload: outcome }) => {
-  toast(outcome);
+  if (outcome) toast(outcome);
   refresh();
 });
 
