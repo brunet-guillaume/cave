@@ -10,6 +10,7 @@ Cave is a Rust library (`src/`) shared by a command line (`src/main.rs`) and a T
 - [Program names in the Dock](#program-names-in-the-dock)
 - [Bringing programs to the front](#bringing-programs-to-the-front)
 - [Language and keyboard](#language-and-keyboard)
+- [FPS counter](#fps-counter)
 - [Games and bottle state](#games-and-bottle-state)
 - [Code layout](#code-layout)
 
@@ -82,6 +83,10 @@ Steam itself is not new when a game starts, yet it sometimes asks a question bef
 ## Language and keyboard
 
 Windows takes the Mac's language and region: Wine reads them from macOS when no locale variable says otherwise. A terminal often sets `LANG=en_US.UTF-8`, which Wine would turn into an American locale and keyboard layout for the bottle: programs then came up in English (the Epic Games Launcher), and when one activated its US keyboard layout, Wine switched macOS's input source to U.S. to match. So Cave removes the locale variables before starting Wine (`src/runner.rs`), however Cave itself was started; a bottle's own variables (`cave set`) still apply, and Wine updates an existing bottle's locale and layout at its next start. Steam has its own language setting, written at install time (see [Steam](#steam)).
+
+## FPS counter
+
+The counter is macOS's own performance overlay, the Metal HUD, which shows over any program rendering with Metal: with DXMT or D3DMetal, every Direct3D game. It is set with environment variables, read when the game starts: `MTL_HUD_ENABLED=1` shows it, and the "counter" mode adds `MTL_HUD_ELEMENTS=fps`, `MTL_HUD_ALIGNMENT=topright` and `MTL_HUD_SCALE=0.05` (below about 0.1, macOS keeps a minimum size; the default is about 0.2). It is a bottle setting (`hud` in `bottle.toml`, `runtime::Hud`), applied from the next launch; for a Steam or Epic game, the launcher hands its environment to the game, so it has to be restarted too. In game, fn ⇧F9 (macOS's shortcut) hides or shows it; it cannot switch modes, since the variables are only read at startup.
 
 ## Games and bottle state
 

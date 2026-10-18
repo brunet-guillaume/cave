@@ -33,6 +33,7 @@ Cave installs Steam, the Epic Games Launcher and Windows programs on a Mac and s
 - **One bottle per program**: created in a fraction of a second, removed without a trace on uninstall.
 - **Modern graphics**: Direct3D 10, 11 and 12 translated to Metal by D3DMetal or DXMT.
 - **Microsoft components**: Visual C++, .NET and Microsoft fonts, installed from a tile's menu.
+- **FPS counter**: a small counter, or macOS's detailed performance overlay, over the games; fn ⇧F9 hides it while playing.
 - **At home on macOS**: programs carry their own name in the Dock and come to the front when launched; the interface follows the language of macOS (English or French).
 - **Up to date with CrossOver**: when CodeWeavers publishes a new version, a new runtime is built from its sources, and Cave offers it as an update.
 - **A command line**, `cave`, for everything the interface does and more.
@@ -61,7 +62,7 @@ softwareupdate --install-rosetta --agree-to-license
 | Install a program | **Install an Application…**, or drag its installer onto the window |
 | Install a plugin or a modding tool next to a program | Drag its installer onto that program's tile, or use **Install in This Bottle…** in the tile's menu |
 | Start a game or an application | **Play** or **Open**; while it runs, the button becomes **Quit** |
-| Change graphics, add components, see files and logs, uninstall | The tile's menu: **⋯** or right-click |
+| Change graphics, show the FPS, add components, see files and logs, uninstall | The tile's menu: **⋯** or right-click |
 | Find something | **⌘F** |
 
 ### The command line
@@ -74,6 +75,7 @@ cave create Epic && cave install-epic Epic           # install the Epic Games La
 cave play Steam "baba is you"                        # start a Steam or Epic game (part of its name)
 cave components npp vcrun2022                        # install Microsoft components (no name: list them)
 cave graphics Steam dxmt                             # Direct3D renderer: d3dmetal, dxmt or wined3d
+cave hud Steam counter                               # FPS counter over the games: off, counter or detailed
 cave list                                            # bottles (● running)
 cave runtime install                                 # download and install the latest runtime
 cave runtime update                                  # move to a newer published runtime

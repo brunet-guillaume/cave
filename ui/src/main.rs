@@ -8,7 +8,7 @@
 
 use cave::bottle::Bottle;
 use cave::config::bottles_dir;
-use cave::runtime::{Graphics, Runtime};
+use cave::runtime::{Graphics, Hud, Runtime};
 use cave::processes::Processes;
 use cave::runtimes::InstallStep;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +33,8 @@ struct BottleView {
     graphics_options: Vec<Graphics>,
     has_steam: bool,
     has_epic: bool,
+    /// macOS's performance overlay; None when off.
+    hud: Option<Hud>,
     running: bool,
 }
 
@@ -126,6 +128,7 @@ fn library() -> Result<Library, String> {
             graphics_options: graphics_options(&b),
             has_steam: steam::steam_dir(&b).join("steam.exe").is_file(),
             has_epic: epic::is_installed(&b),
+            hud: b.config.hud,
             running: b.is_running(),
             graphics: b.config.graphics,
             name: b.config.name,
@@ -511,6 +514,12 @@ fn set_graphics(bottle: String, graphics: Graphics) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_hud(bottle: String, hud: Hud) -> Result<(), String> {
+    let mut b = Bottle::load(&bottle).map_err(text)?;
+    b.set_hud(hud).map_err(text)
+}
+
+#[tauri::command]
 fn kill(bottle: String) -> Result<(), String> {
     Bottle::load(&bottle).map_err(text)?.kill().map_err(text)?;
     Ok(())
@@ -773,6 +782,7 @@ fn main() {
             quit_game,
             play,
             set_graphics,
+            set_hud,
             kill,
             rename_bottle,
             uninstall,

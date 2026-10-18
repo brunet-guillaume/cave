@@ -345,6 +345,32 @@ function graphicsItems(bottle) {
   ];
 }
 
+// macOS's performance overlay (Metal HUD), for the whole bottle.
+function hudItems(bottle) {
+  const b = bottleOf(bottle);
+  if (!b) return [];
+  const note = graphicsNote(bottle);
+  const modes = [
+    ["off", t("Désactivé", "Off")],
+    ["counter", t("Compteur de FPS", "FPS Counter")],
+    ["detailed", t("Détaillé", "Detailed")],
+  ];
+  return [
+    { heading: note ? `${t("Performances", "Performance")} (${note})` : t("Performances", "Performance") },
+    ...modes.map(([hud, label]) => ({
+      label,
+      checked: (b.hud ?? "off") === hud,
+      action: async () => {
+        await call("set_hud", { bottle, hud });
+        b.hud = hud === "off" ? null : hud;
+        toast(hud === "off"
+          ? t("Performances masquées au prochain lancement du jeu et de son lanceur.", "Performance hidden from the next launch of the game and its launcher.")
+          : t(`${label} au prochain lancement du jeu et de son lanceur. En jeu, fn ⇧F9 le masque ou le réaffiche.`, `${label} from the next launch of the game and its launcher. In game, fn ⇧F9 hides or shows it.`));
+      },
+    })),
+  ];
+}
+
 function bottleItems(bottle) {
   return [
     { label: "Logs", action: () => call("open_folder", { bottle, which: "logs" }) },
@@ -429,6 +455,8 @@ function appMenu(a) {
     { separator: true },
     ...graphicsItems(a.bottle),
     { separator: true },
+    ...hudItems(a.bottle),
+    { separator: true },
     { label: t("Afficher les fichiers", "Show Files"), action: () => call("open_folder", { bottle: a.bottle, which: "app", id: a.id }) },
     ...bottleItems(a.bottle),
     { separator: true },
@@ -446,6 +474,8 @@ function gameMenu(g) {
       : { label: t("Jouer", "Play"), action: () => play(g) },
     { separator: true },
     ...graphicsItems(g.bottle),
+    { separator: true },
+    ...hudItems(g.bottle),
     { separator: true },
     { label: t("Afficher les fichiers", "Show Files"), action: () => call("open_folder", { bottle: g.bottle, which: g.store === "epic" ? "epic-game" : "game", id: g.id }) },
     ...bottleItems(g.bottle),

@@ -34,6 +34,47 @@ impl fmt::Display for Graphics {
     }
 }
 
+/// macOS's performance overlay (Metal HUD) over a bottle's games. It shows
+/// with Metal rendering, so with DXMT or D3DMetal; fn ⇧F9 hides or shows it
+/// in game. Its variables are read when the game starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Hud {
+    /// Nothing
+    Off,
+    /// A small FPS counter, top right
+    Counter,
+    /// Everything macOS shows: FPS, frame times, memory, renderer…
+    Detailed,
+}
+
+impl Hud {
+    pub fn env_vars(self) -> Vec<(String, String)> {
+        let vars: &[(&str, &str)] = match self {
+            Hud::Off => &[],
+            // Below about 0.1, macOS keeps a minimum size.
+            Hud::Counter => &[
+                ("MTL_HUD_ENABLED", "1"),
+                ("MTL_HUD_ELEMENTS", "fps"),
+                ("MTL_HUD_ALIGNMENT", "topright"),
+                ("MTL_HUD_SCALE", "0.05"),
+            ],
+            Hud::Detailed => &[("MTL_HUD_ENABLED", "1")],
+        };
+        vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+}
+
+impl fmt::Display for Hud {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            Hud::Off => "off",
+            Hud::Counter => "counter",
+            Hud::Detailed => "detailed",
+        })
+    }
+}
+
 /// A Wine runtime; `root` is the folder that contains bin/ and lib/.
 pub struct Runtime {
     root: PathBuf,

@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use cave::bottle::Bottle;
 use cave::config::{self, Config};
 use cave::i18n::{self, Lang};
-use cave::runtime::{Graphics, Runtime};
+use cave::runtime::{Graphics, Hud, Runtime};
 use cave::{apps, components, epic, games, runner, runtimes, steam};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -77,6 +77,14 @@ enum Cmd {
         /// Go back to the Wine of the global config
         #[arg(long, conflicts_with = "path")]
         global: bool,
+    },
+    /// Shows macOS's performance overlay over a bottle's games: a small FPS
+    /// counter or everything (without argument: shows the setting); fn ⇧F9
+    /// hides it in game
+    Hud {
+        name: String,
+        #[arg(value_enum)]
+        mode: Option<Hud>,
     },
     /// Chooses the Direct3D renderer of a bottle (without argument: shows it)
     Graphics {
@@ -360,6 +368,17 @@ fn run(cli: Cli) -> Result<()> {
             b.save()?;
             let source = if b.config.wine.is_some() { "bottle" } else { "global" };
             println!("{name} → {} ({source})", resolved.display());
+            Ok(())
+        }
+        Cmd::Hud { name, mode } => {
+            let mut b = Bottle::load(&name)?;
+            if let Some(mode) = mode {
+                b.set_hud(mode)?;
+            }
+            println!("{name} → {}", b.config.hud.unwrap_or(Hud::Off));
+            if mode.is_some() {
+                println!("  From the next launch of the game (and of its launcher, Steam or Epic).");
+            }
             Ok(())
         }
         Cmd::Graphics { name, backend } => {

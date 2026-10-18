@@ -8,7 +8,7 @@
 
 use crate::config::{bottles_dir, data_dir, wineserver_for, Config};
 use crate::runner::run_in_bottle;
-use crate::runtime::{Graphics, Runtime};
+use crate::runtime::{Graphics, Hud, Runtime};
 use crate::runtimes::InstalledRuntime;
 use crate::tr;
 use anyhow::{bail, Context, Result};
@@ -36,6 +36,9 @@ pub struct BottleConfig {
     /// Direct3D renderer (wined3d, dxmt, d3dmetal); otherwise the runtime's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics: Option<Graphics>,
+    /// macOS's performance overlay (FPS…) over the games; none when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hud: Option<Hud>,
     /// Environment variables added to every launch.
     /// Useful examples: WINEMSYNC=1, DXVK_HUD=fps, WINEDEBUG=+loaddll
     #[serde(default)]
@@ -98,6 +101,7 @@ impl Bottle {
                 created_at: chrono::Local::now().to_rfc3339(),
                 wine,
                 graphics: None,
+                hud: None,
                 env,
                 apps: BTreeMap::new(),
                 launched: BTreeMap::new(),
@@ -263,6 +267,12 @@ impl Bottle {
         self.save()
     }
 
+    /// Shows macOS's performance overlay over the bottle's games (or not).
+    pub fn set_hud(&mut self, hud: Hud) -> Result<()> {
+        self.config.hud = (hud != Hud::Off).then_some(hud);
+        self.save()
+    }
+
     /// Is Wine running in this bottle, whatever launched it (CLI, interface,
     /// Steam…)? A prefix's wineserver listens on
     /// /tmp/.wine-<uid>/server-<dev>-<inode>/socket (server/request.c). The
@@ -381,6 +391,8 @@ impl Bottle {
             "WINEPREFIX".to_string(),
             self.prefix().to_string_lossy().to_string(),
         ));
+        vars.extend(self.config.hud.map(Hud::env_vars).unwrap_or_default());
+        // Last: variables set by hand (cave set) win.
         vars.extend(self.config.env.iter().map(|(k, v)| (k.clone(), v.clone())));
         Ok(vars)
     }

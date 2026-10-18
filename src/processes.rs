@@ -137,6 +137,7 @@ mod tests {
                 created_at: String::new(),
                 wine: None,
                 graphics: None,
+                hud: None,
                 env: BTreeMap::new(),
                 apps: BTreeMap::new(),
                 launched: BTreeMap::new(),
