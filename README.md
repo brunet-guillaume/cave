@@ -36,6 +36,7 @@ Cave installs Steam, the Epic Games Launcher and Windows programs on a Mac and s
 - **FPS counter**: a small counter, or macOS's detailed performance overlay, over the games; fn ⇧F9 hides it while playing.
 - **At home on macOS**: programs carry their own name in the Dock and come to the front when launched; the interface follows the language of macOS (English or French).
 - **Up to date with CrossOver**: when CodeWeavers publishes a new version, a new runtime is built from its sources, and Cave offers it as an update.
+- **Updates itself**: when a new version of Cave is published, it offers it, replaces itself in one click and restarts.
 - **A command line**, `cave`, for everything the interface does and more.
 
 ## Installation

@@ -174,7 +174,7 @@ pub fn is_newer(candidate: &str, than: &str) -> bool {
 }
 
 /// The numbers in a name, for comparing versions: "wine-cx-26.10.0" → [26, 10, 0].
-fn version_key(name: &str) -> Vec<u64> {
+pub(crate) fn version_key(name: &str) -> Vec<u64> {
     name.split(|c: char| !c.is_ascii_digit())
         .filter_map(|n| n.parse().ok())
         .collect()
@@ -232,7 +232,8 @@ fn extract_runtime(archive: &Path, tmp: &Path, dir: &Path) -> Result<InstalledRu
     Ok(InstalledRuntime { name, root })
 }
 
-/// Cave's releases on GitHub: each one carries a runtime, wine-cx-<version>.tar.xz.
+/// Cave's releases on GitHub: the app's (v<version>, Cave.zip) and the
+/// runtimes' (wine-cx-<version>.tar.xz).
 const RELEASES_API: &str = "https://api.github.com/repos/brunet-guillaume/cave/releases?per_page=30";
 
 /// A runtime published in a release of Cave.
@@ -248,26 +249,29 @@ pub struct PublishedRuntime {
 }
 
 #[derive(serde::Deserialize)]
-struct Release {
-    tag_name: String,
+pub(crate) struct Release {
+    pub tag_name: String,
     /// "2026-10-13T11:03:38Z": comparable as text. None for a draft.
-    published_at: Option<String>,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
+    pub published_at: Option<String>,
+    pub draft: bool,
+    pub prerelease: bool,
+    /// Release notes (Markdown).
+    #[serde(default)]
+    pub body: Option<String>,
+    pub assets: Vec<Asset>,
 }
 
 #[derive(serde::Deserialize)]
-struct Asset {
-    name: String,
-    browser_download_url: String,
-    size: u64,
+pub(crate) struct Asset {
+    pub name: String,
+    pub browser_download_url: String,
+    pub size: u64,
     /// "sha256:<hex>", computed by GitHub when the file was uploaded.
-    digest: Option<String>,
+    pub digest: Option<String>,
 }
 
-/// The most recent runtime published with Cave.
-pub fn latest_published() -> Result<PublishedRuntime> {
+/// The list of Cave's releases, as GitHub's API gives it (JSON).
+pub(crate) fn fetch_releases() -> Result<String> {
     let out = Command::new("curl")
         .args(["-fsSL", "-H", "Accept: application/vnd.github+json", RELEASES_API])
         .output()
@@ -279,7 +283,12 @@ pub fn latest_published() -> Result<PublishedRuntime> {
             out.status
         ));
     }
-    latest_runtime(&String::from_utf8_lossy(&out.stdout))?.with_context(|| {
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The most recent runtime published with Cave.
+pub fn latest_published() -> Result<PublishedRuntime> {
+    latest_runtime(&fetch_releases()?)?.with_context(|| {
         tr!("aucun runtime publié sur GitHub", "no runtime published on GitHub")
     })
 }
@@ -310,13 +319,13 @@ fn latest_runtime(releases: &str) -> Result<Option<PublishedRuntime>> {
         .map(|(_, rt)| rt))
 }
 
-/// The curl downloading a runtime, if any. Killed by stop_download when the
+/// The curl downloading a runtime or the app, if any. Killed by stop_download when the
 /// interface quits: a child process outlives its parent, and it would go on
 /// downloading alone.
 static DOWNLOAD: Mutex<Option<u32>> = Mutex::new(None);
 
-/// Stops the runtime download in progress, if any; what was received stays
-/// in the cache for the next download.
+/// Stops the download in progress (runtime or app), if any; what was
+/// received stays in the cache for the next download.
 pub fn stop_download() {
     if let Some(pid) = DOWNLOAD.lock().ok().and_then(|mut pid| pid.take()) {
         let _ = Command::new("/bin/kill").arg(pid.to_string()).status();
@@ -349,46 +358,9 @@ pub fn install_published(
     let dir = crate::config::cache_dir()?.join("runtimes");
     fs::create_dir_all(&dir)?;
     let archive = dir.join(format!("{}.tar.xz", rt.name));
-    let part = dir.join(format!("{}.tar.xz.part", rt.name));
-    let size = |path: &Path| fs::metadata(path).map_or(0, |m| m.len());
-    if size(&part) < rt.size {
-        let mut curl = Command::new("curl")
-            .args(["-fsSL", "--retry", "3", "-C", "-", "-o"])
-            .arg(&part)
-            .arg(&rt.url)
-            .spawn()
-            .context("starting curl")?;
-        *DOWNLOAD.lock().unwrap() = Some(curl.id());
-        // curl writes as it receives: the file's size is the progress.
-        let status = loop {
-            if let Some(status) = curl.try_wait()? {
-                break status;
-            }
-            if cancel.load(Ordering::Relaxed) {
-                let _ = curl.kill();
-                let _ = curl.wait();
-                *DOWNLOAD.lock().unwrap() = None;
-                return Ok(None);
-            }
-            progress(InstallStep::Download { received: size(&part), total: rt.size });
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        };
-        *DOWNLOAD.lock().unwrap() = None;
-        if !status.success() {
-            bail!(tr!("téléchargement de {} impossible ({status})", "could not download {} ({status})", rt.url));
-        }
+    if !download_checked(&rt.url, rt.size, &rt.sha256, &archive, progress, cancel)? {
+        return Ok(None);
     }
-    progress(InstallStep::Download { received: rt.size, total: rt.size });
-    progress(InstallStep::Check);
-    if sha256(&part)? != rt.sha256 {
-        let _ = fs::remove_file(&part);
-        bail!(tr!(
-            "empreinte incorrecte pour {} : téléchargement corrompu, réessaie",
-            "wrong checksum for {}: corrupted download, try again",
-            rt.name
-        ));
-    }
-    fs::rename(&part, &archive)?;
     progress(InstallStep::Extract);
     let installed = install_archive(&archive);
     let _ = fs::remove_file(&archive);
@@ -460,6 +432,62 @@ fn prune(keep: &[Option<&str>]) -> Result<()> {
         let _ = fs::remove_dir_all(Bottle::template_dir(&rt.name)?);
     }
     Ok(())
+}
+
+/// Downloads `url` (`size` bytes) to `dest`, through `<dest>.part`: an
+/// interrupted download resumes where it stopped. Then checks the SHA-256.
+/// False if `cancel` stopped it, what was received being kept.
+pub(crate) fn download_checked(
+    url: &str,
+    size: u64,
+    sha256_hex: &str,
+    dest: &Path,
+    progress: &dyn Fn(InstallStep),
+    cancel: &AtomicBool,
+) -> Result<bool> {
+    let mut part = dest.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let received = |path: &Path| fs::metadata(path).map_or(0, |m| m.len());
+    if received(&part) < size {
+        let mut curl = Command::new("curl")
+            .args(["-fsSL", "--retry", "3", "-C", "-", "-o"])
+            .arg(&part)
+            .arg(url)
+            .spawn()
+            .context("starting curl")?;
+        *DOWNLOAD.lock().unwrap() = Some(curl.id());
+        // curl writes as it receives: the file's size is the progress.
+        let status = loop {
+            if let Some(status) = curl.try_wait()? {
+                break status;
+            }
+            if cancel.load(Ordering::Relaxed) {
+                let _ = curl.kill();
+                let _ = curl.wait();
+                *DOWNLOAD.lock().unwrap() = None;
+                return Ok(false);
+            }
+            progress(InstallStep::Download { received: received(&part), total: size });
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        };
+        *DOWNLOAD.lock().unwrap() = None;
+        if !status.success() {
+            bail!(tr!("téléchargement de {url} impossible ({status})", "could not download {url} ({status})"));
+        }
+    }
+    progress(InstallStep::Download { received: size, total: size });
+    progress(InstallStep::Check);
+    if sha256(&part)? != sha256_hex {
+        let _ = fs::remove_file(&part);
+        let file = dest.file_name().unwrap_or_default().to_string_lossy();
+        bail!(tr!(
+            "empreinte incorrecte pour {file} : téléchargement corrompu, réessaie",
+            "wrong checksum for {file}: corrupted download, try again"
+        ));
+    }
+    fs::rename(&part, dest)?;
+    Ok(true)
 }
 
 fn sha256(path: &Path) -> Result<String> {

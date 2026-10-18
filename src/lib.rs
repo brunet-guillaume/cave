@@ -17,3 +17,4 @@ pub mod runner;
 pub mod runtime;
 pub mod runtimes;
 pub mod steam;
+pub mod update;

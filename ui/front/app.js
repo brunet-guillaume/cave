@@ -683,7 +683,11 @@ function updateState(state) {
   if (state === "idle") hidePanelProgress($("update"));
 }
 
-const panelState = (state) => (runtimePanel === $("update") ? updateState(state) : setupState(state));
+function panelState(state) {
+  if (runtimePanel === $("update")) updateState(state);
+  else if (runtimePanel === $("app-update")) appUpdateState(state);
+  else setupState(state);
+}
 
 function stepText(step) {
   return {
@@ -731,6 +735,14 @@ async function runRuntimeTask(panel, command, done) {
 const downloadRuntime = () =>
   runRuntimeTask($("setup"), "download_runtime", (name) => t(`Runtime ${name} installé ✓`, `Runtime ${name} installed ✓`));
 
+// One download at a time: another panel's button only says so (they share
+// the cancel flag).
+function downloadElsewhere(panel) {
+  if (!runtimeDownload || runtimePanel === panel) return false;
+  toast(t("Un téléchargement est déjà en cours.", "A download is already in progress."));
+  return true;
+}
+
 // Stops the download, if any, and waits until it has really stopped.
 async function stopRuntimeDownload() {
   if (!runtimeDownload) return;
@@ -768,8 +780,62 @@ async function checkRuntimeUpdate() {
   $("update").hidden = false;
 }
 
+// ——— Cave's own updates ———
+// A newer release of Cave: it replaces itself in one click, then restarts.
+// Where it cannot write (its folder is not writable), the button opens the
+// release's page instead.
+
+let appUpdate = null; // { version, current, tag, notes, can_install }
+
+function appUpdateState(state) {
+  const now = $("app-update-now");
+  now.textContent = !appUpdate?.can_install
+    ? t("Télécharger", "Download")
+    : state === "downloading" ? t("Annuler", "Cancel") : t("Mettre à jour", "Update");
+  now.classList.toggle("button--primary", state !== "downloading");
+  now.disabled = $("app-update-later").disabled = state === "installing";
+  if (state === "idle") hidePanelProgress($("app-update"));
+}
+
+async function checkAppUpdate() {
+  appUpdate = await invoke("app_update").catch(() => null);
+  if (!appUpdate) return;
+  const { version, current } = appUpdate;
+  $("app-update-text").textContent = appUpdate.can_install
+    ? t(`Cave ${version} est disponible (tu as la ${current}).`, `Cave ${version} is available (you have ${current}).`)
+    : t(`Cave ${version} est disponible (tu as la ${current}). Elle ne peut pas se remplacer là où elle est installée : télécharge-la depuis sa page.`,
+        `Cave ${version} is available (you have ${current}). It cannot replace itself where it is installed: download it from its page.`);
+  $("app-update-notes").dataset.link = `release:${appUpdate.tag}`;
+  appUpdateState("idle");
+  $("app-update").hidden = false;
+}
+
+$("app-update-later").addEventListener("click", () => ($("app-update").hidden = true));
+$("app-update-now").addEventListener("click", async () => {
+  if (!appUpdate.can_install) return call("open_link", { link: `release:${appUpdate.tag}` });
+  if (downloadElsewhere($("app-update"))) return;
+  if (runtimeDownload) return stopRuntimeDownload();
+  runtimePanel = $("app-update");
+  appUpdateState("downloading");
+  panelStatus(t("Téléchargement…", "Downloading…"));
+  panelProgress(0);
+  runtimeDownload = call("install_app_update");
+  let version = null;
+  try {
+    version = await runtimeDownload; // null if cancelled
+  } catch {
+    // Error already shown by call().
+  } finally {
+    runtimeDownload = null;
+  }
+  if (!version) return appUpdateState("idle");
+  panelStatus(t(`Cave ${version} est installée : redémarrage…`, `Cave ${version} is installed: restarting…`));
+  await call("relaunch").catch(() => appUpdateState("idle"));
+});
+
 $("update-later").addEventListener("click", () => ($("update").hidden = true));
 $("update-now").addEventListener("click", async () => {
+  if (downloadElsewhere($("update"))) return;
   if (runtimeDownload) return stopRuntimeDownload();
   const confirmed = !runningBottles.size || (await ask({
     title: t("Mettre à jour le runtime ?", "Update the runtime?"),
@@ -781,7 +847,10 @@ $("update-now").addEventListener("click", async () => {
     t(`Runtime ${name} installé ✓ : tes bouteilles l'utilisent`, `Runtime ${name} installed ✓: your bottles use it`));
 });
 
-$("download-runtime").addEventListener("click", () => (runtimeDownload ? stopRuntimeDownload() : downloadRuntime()));
+$("download-runtime").addEventListener("click", () => {
+  if (downloadElsewhere($("setup"))) return;
+  runtimeDownload ? stopRuntimeDownload() : downloadRuntime();
+});
 $("choose-runtime").addEventListener("click", async () => {
   const path = await call("pick_runtime").catch(() => null);
   if (path) installRuntimeFile(path);
@@ -973,5 +1042,6 @@ async function start() {
   setInterval(pollRunning, 3000);
   if (loaded && !lib.runtime) downloadRuntime();
   else if (loaded) checkRuntimeUpdate();
+  if (loaded) checkAppUpdate();
 }
 start();

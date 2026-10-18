@@ -5,6 +5,7 @@ Cave is a Rust library (`src/`) shared by a command line (`src/main.rs`) and a T
 - [Steam](#steam)
 - [Epic Games Launcher](#epic-games-launcher)
 - [The wine-cx runtime](#the-wine-cx-runtime)
+- [Updating Cave](#updating-cave)
 - [Applications](#applications)
 - [Microsoft components](#microsoft-components)
 - [Program names in the Dock](#program-names-in-the-dock)
@@ -47,6 +48,12 @@ When it has no runtime, the interface downloads one as soon as it opens (its "Ca
 With a runtime, the interface checks at startup whether a more recent one is published, and offers it; `cave runtime update` does the same. The update (`runtimes::update`) installs the new runtime, stops the bottles' open programs and moves the bottles to it (Wine updates each prefix at its next launch), then prepares its bottle template so that new bottles stay instant. The runtime the bottles used stays installed as a fallback (`cave wine <bottle> <runtime>` goes back to it); older ones that no bottle uses are deleted, with their templates.
 
 The `cave runtime` commands run the scripts in `scripts/`, embedded in Cave along with the patches in `patches/wine`: they also work from a `cave` installed with `cargo install`. `cave runtime check` reads CodeWeavers' release feed and tells whether a newer CrossOver version (and its sources) is available.
+
+## Updating Cave
+
+Once the library is shown, the interface asks GitHub's API for the releases and keeps the app's: a `v<version>` tag carrying `Cave.zip`, outside drafts and pre-releases (`src/update.rs`). If its version is above the running one (set in `ui/tauri.conf.json`), it offers it, with a link to its notes. "Update" downloads `Cave.zip` into the cache like a runtime (resumed if interrupted, checked against GitHub's SHA-256 digest), unpacks it with `ditto` next to `Cave.app`, so that both are on the same volume, and checks the version of the unpacked app. Two renames then swap the bundles: the old one is set aside and the new one takes its place (if that fails, the old one is put back), then the old one is deleted. The running app is not disturbed, since its files stay open; a small shell script waits for its process to end and reopens `Cave.app`.
+
+A file Cave downloads itself gets no quarantine mark: browsers set one, `curl` does not. So the new version opens without macOS asking for "Open Anyway" again, although it is not signed. If Cave cannot write in its folder (an Applications folder owned by another account, for instance), the button becomes "Download" and opens the release's page.
 
 ## Applications
 
@@ -110,7 +117,8 @@ A running bottle does not necessarily have all its programs open: Steam can run 
 | `src/components.rs` | Microsoft components (Visual C++, .NET, fonts) through winetricks |
 | `src/runner.rs` | starting Wine with the right environment, stdout and stderr logs |
 | `src/runtime.rs` | runtime environment: chosen graphics, GStreamer |
-| `src/runtimes.rs` | installed runtimes, default runtime, embedded scripts |
+| `src/runtimes.rs` | installed runtimes, default runtime, published runtimes and updates, embedded scripts |
+| `src/update.rs` | updates of Cave itself |
 | `src/steam.rs` | Steam shim, Steam installation, autostart |
 | `src/epic.rs` | Epic Games Launcher: installation, installed games (manifests), launching, covers |
 | `src/games.rs` | installed Steam games (VDF files), launching |

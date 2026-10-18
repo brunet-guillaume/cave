@@ -13,7 +13,7 @@ use cave::processes::Processes;
 use cave::runtimes::InstallStep;
 use std::sync::atomic::{AtomicBool, Ordering};
 use cave::steam::LaunchState;
-use cave::{apps, components, epic, games, i18n, runtimes, steam, tr};
+use cave::{apps, components, epic, games, i18n, runtimes, steam, tr, update};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -345,6 +345,70 @@ async fn update_runtime(app: AppHandle) -> Result<Option<String>, String> {
     };
     let new = runtimes::update(&rt, &|step| emit_progress(&app, step), &CANCEL_DOWNLOAD).map_err(text)?;
     Ok(new.map(|rt| rt.name))
+}
+
+/// The running Cave.app (…/Cave.app/Contents/MacOS/cave-ui); None outside an
+/// app bundle (cargo run), which has nothing to update.
+fn app_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bundle = exe.parent()?.parent()?.parent()?;
+    (bundle.extension()? == "app").then(|| bundle.to_path_buf())
+}
+
+#[derive(Serialize)]
+struct AppUpdate {
+    version: String,
+    current: String,
+    /// Release tag, for its page.
+    tag: String,
+    notes: String,
+    /// The app's folder is writable: it can replace itself; otherwise the
+    /// page offers the download page.
+    can_install: bool,
+}
+
+/// A newer release of Cave, if any. Checked when the page opens; offline,
+/// there is simply no update.
+#[tauri::command]
+async fn app_update(app: AppHandle) -> Option<AppUpdate> {
+    let current = app.package_info().version.to_string();
+    let release = update::available(&current).ok()??;
+    Some(AppUpdate {
+        can_install: app_bundle().is_some_and(|b| update::can_replace(&b)),
+        version: release.version,
+        tag: release.tag,
+        notes: release.notes,
+        current,
+    })
+}
+
+/// Downloads the new Cave.app and puts it in place of the running one; the
+/// page then relaunches it (relaunch). None if cancelled.
+#[tauri::command]
+async fn install_app_update(app: AppHandle) -> Result<Option<String>, String> {
+    CANCEL_DOWNLOAD.store(false, Ordering::Relaxed);
+    let bundle = app_bundle().ok_or_else(|| tr!("Cave ne tourne pas depuis Cave.app", "Cave is not running from Cave.app"))?;
+    let current = app.package_info().version.to_string();
+    let Some(release) = update::available(&current).map_err(text)? else {
+        return Err(tr!("Cave est déjà à jour", "Cave is already up to date"));
+    };
+    let installed = update::install(&release, &bundle, &|step| emit_progress(&app, step), &CANCEL_DOWNLOAD).map_err(text)?;
+    Ok(installed.map(|_| release.version))
+}
+
+/// Quits and reopens Cave (after an update): `open` waits for this process
+/// to have exited, otherwise it would only bring the old one to the front.
+#[tauri::command]
+fn relaunch(app: AppHandle) -> Result<(), String> {
+    let bundle = app_bundle().ok_or_else(|| tr!("Cave ne tourne pas depuis Cave.app", "Cave is not running from Cave.app"))?;
+    let pid = std::process::id().to_string();
+    Command::new("/bin/sh")
+        .args(["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; open \"$2\"", "relaunch", &pid])
+        .arg(&bundle)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    app.exit(0);
+    Ok(())
 }
 
 /// Stops the runtime download; what was received stays in the cache, and
@@ -772,6 +836,9 @@ fn main() {
             cancel_runtime_download,
             runtime_update,
             update_runtime,
+            app_update,
+            install_app_update,
+            relaunch,
             add_portable,
             components,
             install_components,
