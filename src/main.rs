@@ -3,7 +3,7 @@ use cave::bottle::Bottle;
 use cave::config::{self, Config};
 use cave::i18n::{self, Lang};
 use cave::runtime::{Graphics, Runtime};
-use cave::{apps, components, games, runner, runtimes, steam};
+use cave::{apps, components, epic, games, runner, runtimes, steam};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::Command;
@@ -112,9 +112,10 @@ enum Cmd {
         #[arg(long, short)]
         quiet: bool,
     },
-    /// Lists the Steam games installed in a bottle
+    /// Lists the Steam and Epic games installed in a bottle
     Games { name: String },
-    /// Starts a Steam game (appid or part of its name), starting Steam if needed
+    /// Starts a Steam or Epic game (identifier or part of its name), starting
+    /// its launcher if needed
     Play {
         name: String,
         game: String,
@@ -124,6 +125,9 @@ enum Cmd {
     },
     /// Installs Steam in a bottle (official installer, then first start)
     InstallSteam { name: String },
+    /// Installs the Epic Games Launcher in a bottle (official installer, then
+    /// a first start that updates it)
+    InstallEpic { name: String },
     /// Sets (KEY=VALUE) or removes (KEY=) an environment variable of the bottle
     Set { name: String, var: String },
     /// Prints the `export` lines to use the bottle by hand in a shell
@@ -319,7 +323,10 @@ fn run(cli: Cli) -> Result<()> {
                 Ok(found) => apps::quit(&b, &found).map(|_| found.name),
                 Err(not_an_app) => match games::find(&b, &app) {
                     Ok(game) => games::quit(&b, &game).map(|_| game.name),
-                    Err(_) => Err(not_an_app),
+                    Err(_) => match epic::find(&b, &app) {
+                        Ok(game) => epic::quit(&b, &game).map(|_| game.name),
+                        Err(_) => Err(not_an_app),
+                    },
                 },
             }?;
             println!("✓ {closed}: asked to close");
@@ -412,24 +419,41 @@ fn run(cli: Cli) -> Result<()> {
             finish(res)
         }
         Cmd::Games { name } => {
-            let installed = games::installed(&Bottle::load(&name)?)?;
-            if installed.is_empty() {
+            let b = Bottle::load(&name)?;
+            let (steam_games, epic_games) = (games::installed(&b)?, epic::installed(&b));
+            if steam_games.is_empty() && epic_games.is_empty() {
                 println!("No game installed in “{name}”.");
             }
-            for g in installed {
-                println!("{:<10} {}", g.appid, g.name);
+            for g in steam_games {
+                println!("Steam  {:<34} {}", g.appid, g.name);
+            }
+            for g in epic_games {
+                println!("Epic   {:<34} {}", g.app_name, g.name);
             }
             Ok(())
         }
         Cmd::Play { name, game, quiet } => {
             let b = Bottle::load(&name)?;
-            let g = games::find(&b, &game)?;
-            println!("▶ {} ({})", g.name, g.appid);
-            finish(games::play(&b, &g, quiet)?)
+            match games::find(&b, &game) {
+                Ok(g) => {
+                    println!("▶ {} ({})", g.name, g.appid);
+                    finish(games::play(&b, &g, quiet)?)
+                }
+                Err(not_steam) => {
+                    let Ok(g) = epic::find(&b, &game) else { return Err(not_steam) };
+                    println!("▶ {} (Epic)", g.name);
+                    finish(epic::play(&b, &g, quiet)?)
+                }
+            }
         }
         Cmd::InstallSteam { name } => {
             steam::install(&Bottle::load(&name)?, &|step| println!("{step}…"))?;
             println!("✓ Steam installed. Start it: cave steam {name}");
+            Ok(())
+        }
+        Cmd::InstallEpic { name } => {
+            epic::install(&Bottle::load(&name)?, &|step| println!("{step}…"))?;
+            println!("✓ Epic Games Launcher installed. Start it: cave launch {name} \"Epic Games Launcher\"");
             Ok(())
         }
         Cmd::Set { name, var } => {

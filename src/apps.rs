@@ -11,7 +11,7 @@ use crate::bottle::Bottle;
 use crate::processes::{self, Processes};
 use crate::runner::{run_exe, run_in_bottle, RunResult};
 use crate::tr;
-use crate::{icon, lnk, steam};
+use crate::{epic, icon, lnk, steam};
 use anyhow::{bail, Context, Result};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -108,12 +108,16 @@ pub fn launch(bottle: &Bottle, app: &App, quiet: bool) -> Result<RunResult> {
     if app.is_steam {
         return steam::launch(bottle, &app.args, quiet);
     }
-    // In the Dock, the tile's name rather than the .exe's.
-    let names: Vec<(String, String)> = bottle
+    // In the Dock, the tile's name rather than the .exe's; the Epic Games
+    // Launcher also names the games it starts.
+    let mut names: Vec<(String, String)> = bottle
         .windows_path(&app.exe)
         .map(|exe| (exe, app.name.clone()))
         .into_iter()
         .collect();
+    if app.exe.starts_with(epic::launcher_dir(bottle)) {
+        names.extend(epic::dock_names(bottle));
+    }
     run_exe(&bottle.wine()?, bottle, &app.exe, &app.args, &names, quiet)
 }
 

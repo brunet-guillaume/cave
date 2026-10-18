@@ -14,7 +14,7 @@ let lib = { games: [], apps: [], bottles: [] };
 // without all of its programs being open (Steam open, game closed).
 let runningBottles = new Set();
 let runningTiles = new Set();
-const tileKey = (item) => (item.appid !== undefined ? `game:${item.bottle}:${item.appid}` : `app:${item.bottle}:${item.id}`);
+const tileKey = (item) => (item.store !== undefined ? `game:${item.bottle}:${item.store}:${item.id}` : `app:${item.bottle}:${item.id}`);
 // Long-running tasks per bottle: { label, step, kind } (install, uninstall,
 // discard, components).
 const pending = new Map();
@@ -51,6 +51,7 @@ async function call(command, args) {
 
 const bottleOf = (name) => lib.bottles.find((b) => b.name === name);
 const hasSteam = () => lib.bottles.some((b) => b.has_steam);
+const hasEpic = () => lib.bottles.some((b) => b.has_epic);
 
 // ——— Tiles ———
 
@@ -169,7 +170,8 @@ function renderPending([, task]) {
 }
 
 // Empty-state block: a title, a sentence, and a button if needed.
-function emptyState(title, text, action) {
+// `actions`: buttons, as { label, run }.
+function emptyState(title, text, ...actions) {
   const box = document.createElement("div");
   box.className = "empty-state";
   const p = document.createElement("p");
@@ -178,7 +180,7 @@ function emptyState(title, text, action) {
   strong.textContent = title;
   p.append(strong, text);
   box.append(p);
-  if (action) {
+  for (const action of actions) {
     const button = document.createElement("button");
     button.className = "button";
     button.textContent = action.label;
@@ -194,7 +196,9 @@ function ambiguity(items) {
   return (item) => count.get(item.name) > 1;
 }
 
-const installingSteam = () => [...pending.values()].some((t) => t.label === "Steam" && t.kind === "install");
+const installing = (label) => [...pending.values()].some((t) => t.label === label && t.kind === "install");
+const installingSteam = () => installing("Steam");
+const installingEpic = () => installing("Epic Games");
 
 // Search: ignoring both case and accents.
 const searchEl = $("search");
@@ -220,9 +224,12 @@ function render() {
   if (!games.length && query()) {
     gamesEl.append(emptyState(t("Aucun jeu trouvé", "No game found"), t(`Aucun jeu ne contient « ${query()} ».`, `No game contains “${query()}”.`)));
   } else if (!games.length) {
-    gamesEl.append(hasSteam() || installingSteam()
-      ? emptyState(t("Aucun jeu pour l'instant", "No game yet"), t("Installe un jeu depuis Steam : il apparaîtra ici avec sa jaquette.", "Install a game from Steam: it will show up here with its cover."))
-      : emptyState(t("Tes jeux Steam apparaîtront ici", "Your Steam games will show up here"), t("Installe Steam, puis tes jeux : chacun se lancera d'un clic.", "Install Steam, then your games: each one starts with a click."), { label: t("Installer Steam", "Install Steam"), run: installSteam }));
+    const launchers = [];
+    if (!hasSteam() && !installingSteam()) launchers.push({ label: t("Installer Steam", "Install Steam"), run: installSteam });
+    if (!hasEpic() && !installingEpic()) launchers.push({ label: t("Installer Epic Games", "Install Epic Games"), run: installEpic });
+    gamesEl.append(launchers.length === 2
+      ? emptyState(t("Tes jeux apparaîtront ici", "Your games will show up here"), t("Installe Steam ou l'Epic Games Launcher, puis tes jeux : chacun se lancera d'un clic.", "Install Steam or the Epic Games Launcher, then your games: each one starts with a click."), ...launchers)
+      : emptyState(t("Aucun jeu pour l'instant", "No game yet"), t("Installe un jeu depuis ton lanceur : il apparaîtra ici avec sa jaquette.", "Install a game from your launcher: it will show up here with its cover."), ...launchers));
   }
 
   const sameApp = ambiguity(apps);
@@ -234,10 +241,11 @@ function render() {
   }
 
   $("install-steam").hidden = hasSteam() || installingSteam();
+  $("install-epic").hidden = hasEpic() || installingEpic();
 
   // First launch: without a runtime, nothing can be installed.
   $("setup").hidden = Boolean(lib.runtime);
-  for (const id of ["install-app", "install-steam"]) $(id).disabled = !lib.runtime;
+  for (const id of ["install-app", "install-steam", "install-epic"]) $(id).disabled = !lib.runtime;
   document.querySelectorAll(".empty-state .button").forEach((b) => (b.disabled = !lib.runtime));
 }
 
@@ -270,7 +278,7 @@ async function updateRunning() {
   runningBottles = bottles;
   runningTiles = new Set([
     ...now.apps.map(([bottle, id]) => tileKey({ bottle, id })),
-    ...now.games.map(([bottle, appid]) => tileKey({ bottle, appid })),
+    ...now.games.map(([bottle, store, id]) => tileKey({ bottle, store, id })),
   ]);
   return stopped;
 }
@@ -302,18 +310,19 @@ async function quitApp(a) {
 
 async function quitGame(g) {
   toast(t(`Fermeture de ${g.name}…`, `Closing ${g.name}…`));
-  await call("quit_game", { bottle: g.bottle, appid: g.appid });
+  await call("quit_game", { bottle: g.bottle, store: g.store, id: g.id });
   setTimeout(pollRunning, 1500);
 }
 
 async function play(g) {
-  await call("play", { bottle: g.bottle, appid: g.appid });
+  await call("play", { bottle: g.bottle, store: g.store, id: g.id });
   toast(`▶ ${g.name}…`);
   setTimeout(pollRunning, 1500);
 }
 
 function graphicsNote(bottle) {
   if (bottleOf(bottle)?.has_steam) return t("pour tous les jeux Steam", "for every Steam game");
+  if (bottleOf(bottle)?.has_epic) return t("pour tous les jeux Epic", "for every Epic game");
   const apps = lib.apps.filter((a) => a.bottle === bottle).map((a) => a.name);
   return apps.length > 1 ? t(`commun à ${apps.join(", ")}`, `shared by ${apps.join(", ")}`) : "";
 }
@@ -438,7 +447,7 @@ function gameMenu(g) {
     { separator: true },
     ...graphicsItems(g.bottle),
     { separator: true },
-    { label: t("Afficher les fichiers", "Show Files"), action: () => call("open_folder", { bottle: g.bottle, which: "game", id: String(g.appid) }) },
+    { label: t("Afficher les fichiers", "Show Files"), action: () => call("open_folder", { bottle: g.bottle, which: g.store === "epic" ? "epic-game" : "game", id: g.id }) },
     ...bottleItems(g.bottle),
     { separator: true },
     { label: t("Installer dans cette bouteille…", "Install in This Bottle…"), action: () => installApp(g.bottle) },
@@ -583,6 +592,12 @@ function installApp(into) {
 async function installSteam() {
   const bottle = await call("install_steam");
   pending.set(bottle, { label: "Steam", step: t("Préparation de Windows…", "Preparing Windows…"), kind: "install" });
+  render();
+}
+
+async function installEpic() {
+  const bottle = await call("install_epic");
+  pending.set(bottle, { label: "Epic Games", step: t("Préparation de Windows…", "Preparing Windows…"), kind: "install" });
   render();
 }
 
@@ -742,6 +757,7 @@ $("choose-runtime").addEventListener("click", async () => {
   if (path) installRuntimeFile(path);
 });
 $("install-steam").addEventListener("click", installSteam);
+$("install-epic").addEventListener("click", installEpic);
 
 listen("install-started", ({ payload: [bottle, file, shared] }) => {
   const step = shared ? t("Installation…", "Installing…") : t("Préparation de Windows…", "Preparing Windows…");

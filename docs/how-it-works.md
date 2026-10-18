@@ -3,6 +3,7 @@
 Cave is a Rust library (`src/`) shared by a command line (`src/main.rs`) and a Tauri interface (`ui/`). This page explains the problems it solves and how, for anyone who wants to understand or change the code.
 
 - [Steam](#steam)
+- [Epic Games Launcher](#epic-games-launcher)
 - [The wine-cx runtime](#the-wine-cx-runtime)
 - [Applications](#applications)
 - [Microsoft components](#microsoft-components)
@@ -20,6 +21,12 @@ So Cave replaces `bin/cef/cef.win*/steamwebhelper.exe` with an 8 KB shim (`shim/
 Steam also registers itself to start with Windows (the `Run` registry key), which Wine runs every time the bottle starts: even a plain `winecfg` restarted Steam. Cave removes that entry from `user.reg` before starting Steam and after it closes.
 
 `cave install-steam` downloads the official installer, runs it silently (`/S`), then starts Steam once in the background so it downloads its client: without that client, there is no `steamwebhelper.exe` to replace. Installed silently, Steam would start in English: before that first start, Cave writes into the registry (`HKCU\Software\Valve\Steam`, value `Language`) the first macOS language that Steam knows (`french`, `german`, `brazilian`…). It can still be changed in Steam afterwards.
+
+## Epic Games Launcher
+
+Unlike Steam's, the Epic Games Launcher's interface (also CEF) displays fine under Wine: no shim. `cave install-epic` (`src/epic.rs`) downloads the official installer and runs it silently (`msiexec /qn`), then starts the launcher once: freshly installed, it downloads its update, restarts to apply it and quits, which would otherwise make the user's first launch seem to do nothing. Its log says when that first start is over: `Launcher is up-to-date with the latest available version`, or the bottle stops by itself after the update.
+
+Each installed game has a JSON manifest in `C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item` (name, install folder, catalog identifiers); DLC and unfinished installations are left out. "Play" hands the launcher a `com.epicgames.launcher://apps/<namespace>%3A<item>%3A<app>?action=launch&silent=true` address: it starts the game itself, with the user's sign-in tokens, as its own "Launch" button does. The cover is Epic's tall image (`DieselGameBoxTall`): its address is in the store data the launcher keeps for its web pages (IndexedDB), a few hundred bytes from the game's catalog identifier; Cave downloads it once into the bottle's `icons/`. The launcher starts games with forward slashes in their path (`C:/Program Files/…`), which `src/processes.rs` reads as well as backslashes.
 
 ## The wine-cx runtime
 
@@ -95,6 +102,7 @@ A running bottle does not necessarily have all its programs open: Steam can run 
 | `src/runtime.rs` | runtime environment: chosen graphics, GStreamer |
 | `src/runtimes.rs` | installed runtimes, default runtime, embedded scripts |
 | `src/steam.rs` | Steam shim, Steam installation, autostart |
+| `src/epic.rs` | Epic Games Launcher: installation, installed games (manifests), launching, covers |
 | `src/games.rs` | installed Steam games (VDF files), launching |
 | `src/config.rs` | data and cache folders, global Wine |
 | `src/i18n.rs` | message language (English or French) and the `tr!` macro |

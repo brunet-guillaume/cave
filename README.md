@@ -27,7 +27,8 @@ Cave installs Steam and Windows programs on a Mac and shows them as a simple lib
 ## Features
 
 - **Steam in one click**: installs Steam and fixes its black window under Wine.
-- **Your games, ready to play**: installed Steam games show up with their cover and playtime, and start with a click.
+- **Epic Games Launcher too**: installed in one click, its games show up next to Steam's.
+- **Your games, ready to play**: installed Steam and Epic games show up with their cover (and their playtime for Steam), and start with a click.
 - **Any Windows application**: choose or drop an `.exe` or `.msi` installer, and the application shows up with its icon. Portable programs work too.
 - **One bottle per program**: created in a fraction of a second, removed without a trace on uninstall.
 - **Modern graphics**: Direct3D 10, 11 and 12 translated to Metal by D3DMetal or DXMT.
@@ -68,7 +69,8 @@ softwareupdate --install-rosetta --agree-to-license
 cave install ~/Downloads/npp.8.6.Installer.x64.exe   # install a program in a new bottle
 cave launch npp notepad                              # start an application (part of its name)
 cave create Steam && cave install-steam Steam        # install Steam in a new bottle
-cave play Steam "baba is you"                        # start a Steam game (appid or part of its name)
+cave create Epic && cave install-epic Epic           # install the Epic Games Launcher
+cave play Steam "baba is you"                        # start a Steam or Epic game (part of its name)
 cave components npp vcrun2022                        # install Microsoft components (no name: list them)
 cave graphics Steam dxmt                             # Direct3D renderer: d3dmetal, dxmt or wined3d
 cave list                                            # bottles (● running)

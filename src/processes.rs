@@ -1,8 +1,10 @@
 //! Running Windows programs, as seen from macOS.
 //!
 //! Wine replaces each process's name with its Windows command line
-//! (`C:\Program Files\…\prog.exe args`), which `ps` shows. Only the
-//! program started by cave keeps the macOS path we gave to wine.
+//! (`C:\Program Files\…\prog.exe args`), which `ps` shows; programs started
+//! with forward slashes keep them (`C:/Program Files/…`: the Epic Games
+//! Launcher starts its games that way). Only the program started by cave
+//! keeps the macOS path we gave to wine.
 //! Two bottles have the same Windows paths: it is up to the caller to look
 //! only at the running bottles.
 
@@ -63,6 +65,7 @@ impl Processes {
     fn rests<'a>(&'a self, bottle: &Bottle, path: &Path, separator: &str) -> impl Iterator<Item = &'a str> {
         let mut forms = vec![format!("{}{separator}", path.to_string_lossy())];
         if let Some(windows) = bottle.windows_path(path) {
+            forms.push(format!("{}{separator}", windows.replace('\\', "/")));
             forms.push(format!("{windows}{}", separator.replace('/', "\\")));
         }
         let forms: Vec<String> = forms.into_iter().map(|f| f.to_lowercase()).collect();
@@ -91,9 +94,12 @@ fn windows_pids_in(ps: &str) -> HashSet<u32> {
             let (pid, command) = line.trim().split_once(' ')?;
             let command = command.trim_start().trim_start_matches('"').to_lowercase();
             let drive = command.as_bytes();
-            let windows = drive.len() > 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':' && drive[2] == b'\\';
+            let windows =
+                drive.len() > 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':' && matches!(drive[2], b'\\' | b'/');
             let unix = command.starts_with('/') && command.contains("/drive_c/");
-            let wine_service = command.starts_with("c:\\windows\\") || command.contains("/drive_c/windows/");
+            let wine_service = command.starts_with("c:\\windows\\")
+                || command.starts_with("c:/windows/")
+                || command.contains("/drive_c/windows/");
             ((windows || unix) && !wine_service).then(|| pid.parse().ok())?
         })
         .collect()
@@ -143,6 +149,7 @@ mod tests {
 C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe --type=renderer
 C:\\windows\\system32\\services.exe
 C:\\Program Files (x86)\\Steam\\steamapps\\common\\Graveyard Keeper 2\\Game.exe
+C:/Program Files/Epic Games/EndofAbyss/EndOfAbyss/Binaries/Win64/EndOfAbyss.exe -AUTH_LOGIN=unused
 ";
 
     #[test]
@@ -157,13 +164,18 @@ C:\\Program Files (x86)\\Steam\\steamapps\\common\\Graveyard Keeper 2\\Game.exe
         assert!(!ps.runs_from(&b, &steam.join("steamapps/common/Graveyard Keeper")));
         assert_eq!(ps.exes_from(&b, &steam.join("steamapps/common/Graveyard Keeper 2")), vec!["game.exe"]);
         assert!(ps.exes_from(&b, &steam.join("steamapps/common/Other Game")).is_empty());
+        // Started with forward slashes, as the Epic Games Launcher does.
+        let epic = Path::new("/b/prefix/drive_c/Program Files/Epic Games/EndofAbyss");
+        assert!(ps.runs_from(&b, epic));
+        assert_eq!(ps.exes_from(&b, epic), vec!["endofabyss.exe"]);
     }
 
     #[test]
     fn finds_windows_programs_by_pid() {
         let ps = "  101 /usr/bin/ssh-agent -l\n  202 C:\\Program Files\\WinRAR\\uninstall.exe /setup\n \
                   303 /b/prefix/drive_c/Program Files/7-Zip/7zFM.exe\n  404 /bin/zsh\n \
-                  505 C:\\windows\\system32\\explorer.exe /desktop\n  606 cave install /b/prefix/drive_c/x.exe\n";
-        assert_eq!(windows_pids_in(ps), HashSet::from([202, 303]));
+                  505 C:\\windows\\system32\\explorer.exe /desktop\n  606 cave install /b/prefix/drive_c/x.exe\n \
+                  707 C:/Program Files/Epic Games/Game/Game.exe -AUTH_LOGIN=unused\n  808 C:/windows/system32/rpcss.exe\n";
+        assert_eq!(windows_pids_in(ps), HashSet::from([202, 303, 707]));
     }
 }

@@ -7,6 +7,7 @@ pub mod apps;
 pub mod bottle;
 pub mod components;
 pub mod config;
+pub mod epic;
 pub mod games;
 pub mod i18n;
 pub mod icon;

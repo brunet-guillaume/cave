@@ -13,7 +13,7 @@ use cave::processes::Processes;
 use cave::runtimes::InstallStep;
 use std::sync::atomic::{AtomicBool, Ordering};
 use cave::steam::LaunchState;
-use cave::{apps, components, games, i18n, runtimes, steam, tr};
+use cave::{apps, components, epic, games, i18n, runtimes, steam, tr};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -32,6 +32,7 @@ struct BottleView {
     /// Renderers that the bottle's runtime supports.
     graphics_options: Vec<Graphics>,
     has_steam: bool,
+    has_epic: bool,
     running: bool,
 }
 
@@ -50,11 +51,15 @@ struct AppView {
 #[derive(Serialize)]
 struct GameView {
     bottle: String,
-    appid: u32,
+    /// "steam" or "epic".
+    store: &'static str,
+    /// Steam appid, or Epic app name.
+    id: String,
     name: String,
     /// Path of the cover art, served to the page through the asset: protocol.
     cover: Option<String>,
-    /// Last played (seconds since 1970) and playtime, according to Steam.
+    /// Last played (seconds since 1970): according to Steam, or launch by
+    /// cave for Epic. Playtime: Steam only.
     last_played: Option<i64>,
     playtime_minutes: u32,
 }
@@ -88,11 +93,23 @@ fn library() -> Result<Library, String> {
             let played = stats.get(&g.appid).copied().unwrap_or_default();
             lib.games.push(GameView {
                 bottle: name.clone(),
-                appid: g.appid,
+                store: "steam",
+                id: g.appid.to_string(),
                 name: g.name,
                 cover: g.cover.map(path_text),
                 last_played: (played.last_played > 0).then_some(played.last_played),
                 playtime_minutes: played.minutes,
+            });
+        }
+        for g in epic::installed(&b) {
+            lib.games.push(GameView {
+                bottle: name.clone(),
+                store: "epic",
+                last_played: b.config.launched.get(&epic::launched_key(&g)).copied(),
+                cover: epic::cover(&b, &g).map(path_text),
+                id: g.app_name,
+                name: g.name,
+                playtime_minutes: 0,
             });
         }
         for a in apps::installed(&b).map_err(text)? {
@@ -108,6 +125,7 @@ fn library() -> Result<Library, String> {
         lib.bottles.push(BottleView {
             graphics_options: graphics_options(&b),
             has_steam: steam::steam_dir(&b).join("steam.exe").is_file(),
+            has_epic: epic::is_installed(&b),
             running: b.is_running(),
             graphics: b.config.graphics,
             name: b.config.name,
@@ -133,8 +151,9 @@ struct Running {
     bottles: Vec<String>,
     /// Open applications: (bottle, id).
     apps: Vec<(String, String)>,
-    /// Running games: (bottle, appid). Steam open on its own adds nothing.
-    games: Vec<(String, u32)>,
+    /// Running games: (bottle, store, id). A launcher open on its own adds
+    /// nothing.
+    games: Vec<(String, &'static str, String)>,
 }
 
 /// What is running: the page polls often, since a program can start or stop
@@ -158,7 +177,12 @@ fn running() -> Result<Running, String> {
         }
         for g in games::installed(&b).map_err(text)? {
             if processes.runs_from(&b, &g.dir) {
-                out.games.push((name.clone(), g.appid));
+                out.games.push((name.clone(), "steam", g.appid.to_string()));
+            }
+        }
+        for g in epic::installed(&b) {
+            if processes.runs_from(&b, &g.dir) {
+                out.games.push((name.clone(), "epic", g.app_name));
             }
         }
         out.bottles.push(b.config.name);
@@ -372,8 +396,28 @@ fn add_portable(bottle: String, path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Installs Steam in a new bottle, on a separate thread; returns the bottle's
-/// name so that the page can follow the progress.
+/// Installs the Epic Games Launcher in a new bottle, on a separate thread;
+/// returns the bottle's name so that the page can follow the progress.
+#[tauri::command]
+fn install_epic(app: AppHandle) -> Result<String, String> {
+    let name = apps::bottle_name_for(Path::new("Epic")).map_err(text)?;
+    let bottle = name.clone();
+    std::thread::spawn(move || {
+        let report = progress(&app, &bottle);
+        let result = Bottle::create_ready(&bottle, &report).and_then(|b| {
+            // A bottle without the launcher would show up nowhere: remove it.
+            let installed = epic::install(&b, &report);
+            if installed.is_err() {
+                let _ = b.delete();
+            }
+            installed
+        });
+        done(&app, &bottle, result);
+    });
+    Ok(name)
+}
+
+/// Installs Steam in a new bottle, on a separate thread (like install_epic).
 #[tauri::command]
 fn install_steam(app: AppHandle) -> Result<String, String> {
     let name = apps::bottle_name_for(Path::new("Steam")).map_err(text)?;
@@ -421,19 +465,35 @@ async fn quit_app(bottle: String, id: String) -> Result<(), String> {
 
 /// Asks a running game to close (Steam stays open).
 #[tauri::command]
-async fn quit_game(bottle: String, appid: u32) -> Result<(), String> {
+async fn quit_game(bottle: String, store: String, id: String) -> Result<(), String> {
     let b = Bottle::load(&bottle).map_err(text)?;
-    let game = games::find(&b, &appid.to_string()).map_err(text)?;
+    if store == "epic" {
+        let game = epic::find(&b, &id).map_err(text)?;
+        return epic::quit(&b, &game).map_err(text);
+    }
+    let game = games::find(&b, &id).map_err(text)?;
     games::quit(&b, &game).map_err(text)
 }
 
-/// Launches a game through Steam, on a separate thread (like launch_app).
+/// Launches a game through its launcher (Steam or Epic), on a separate
+/// thread (like launch_app).
 #[tauri::command]
-fn play(app: AppHandle, bottle: String, appid: u32) -> Result<(), String> {
+fn play(app: AppHandle, bottle: String, store: String, id: String) -> Result<(), String> {
     let b = Bottle::load(&bottle).map_err(text)?;
-    let game = games::find(&b, &appid.to_string()).map_err(text)?;
     bring_to_front(&app);
-    show_steam_questions(&app, steam::LaunchWatch::new(&b, appid), bottle);
+    if store == "epic" {
+        let game = epic::find(&b, &id).map_err(text)?;
+        std::thread::spawn(move || {
+            let outcome = match epic::play(&b, &game, true) {
+                Ok(_) => tr!("L'Epic Games Launcher s'est fermé", "The Epic Games Launcher has closed"),
+                Err(e) => tr!("Échec du lancement de {} : {e:#}", "Could not start {}: {e:#}", game.name),
+            };
+            let _ = app.emit("app-exited", outcome);
+        });
+        return Ok(());
+    }
+    let game = games::find(&b, &id).map_err(text)?;
+    show_steam_questions(&app, steam::LaunchWatch::new(&b, game.appid), bottle);
     std::thread::spawn(move || {
         let outcome = match games::play(&b, &game, true) {
             Ok(_) => tr!("Steam s'est fermé", "Steam has closed"),
@@ -485,6 +545,7 @@ fn open_folder(bottle: String, which: String, id: Option<String>) -> Result<(), 
             exe.parent().map(Path::to_path_buf).unwrap_or(exe)
         }
         "game" => games::find(&b, &id).map_err(text)?.dir,
+        "epic-game" => epic::find(&b, &id).map_err(text)?.dir,
         "logs" => b.logs_dir(),
         other => return Err(tr!("dossier inconnu : {other}", "unknown folder: {other}")),
     };
@@ -706,6 +767,7 @@ fn main() {
             components,
             install_components,
             install_steam,
+            install_epic,
             launch_app,
             quit_app,
             quit_game,
