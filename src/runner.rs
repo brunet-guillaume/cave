@@ -90,6 +90,10 @@ fn label(program: &str) -> String {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_string()
 }
 
+/// Locale variables a terminal may pass on (see run).
+const LOCALE_VARS: [&str; 9] =
+    ["LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "LC_COLLATE", "LC_MONETARY"];
+
 /// What sets a launch apart: current directory, log name, environment
 /// variables added to the bottle's.
 struct Launch<'a> {
@@ -103,6 +107,14 @@ fn run(wine: &Path, bottle: &Bottle, program: &str, args: &[String], launch: Lau
     let mut env = bottle.env_vars(&Runtime::for_wine(wine))?;
     env.extend(extra_env);
     let mut cmd = Command::new(wine);
+    // Windows takes the Mac's language and region: Wine reads them from
+    // macOS when no locale variable says otherwise. A terminal often sets
+    // LANG=en_US.UTF-8, which would give the bottle an American locale and
+    // keyboard layout, the latter then imposed on macOS's input source. The
+    // bottle's own variables (cave set) still apply.
+    for var in LOCALE_VARS {
+        cmd.env_remove(var);
+    }
     cmd.arg(program).args(args);
     cmd.envs(env.iter().cloned());
     if let Some(dir) = dir {
