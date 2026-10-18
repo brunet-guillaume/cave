@@ -9,6 +9,7 @@ Cave is a Rust library (`src/`) shared by a command line (`src/main.rs`) and a T
 - [Microsoft components](#microsoft-components)
 - [Program names in the Dock](#program-names-in-the-dock)
 - [Bringing programs to the front](#bringing-programs-to-the-front)
+- [Language and keyboard](#language-and-keyboard)
 - [Games and bottle state](#games-and-bottle-state)
 - [Code layout](#code-layout)
 
@@ -77,6 +78,10 @@ Our second Wine patch (`patches/wine/0002`) picks that name. It reads `CAVE_APP_
 Since macOS 14, an application can no longer bring itself in front of the others: the active application has to yield to it. An installer or a game started from Cave therefore stayed behind its window. After each launch, the interface watches for one minute the new Wine programs that open a window (`NSWorkspace`) and brings them to the front by yielding to them (`yieldActivationToApplication`).
 
 Steam itself is not new when a game starts, yet it sometimes asks a question before launching it ("better with a controller", a license…), in its own window, which may be hidden: the game then seemed not to start. After "Play", the interface follows Steam's console log (`logs/console_log.txt`, `steam::LaunchWatch`). When Steam has been waiting for an answer for two seconds, Cave runs `steam.exe` again so that Steam shows its window, and brings it to the front.
+
+## Language and keyboard
+
+Windows takes the Mac's language and region: Wine reads them from macOS when no locale variable says otherwise. A terminal often sets `LANG=en_US.UTF-8`, which Wine would turn into an American locale and keyboard layout for the bottle: programs then came up in English (the Epic Games Launcher), and when one activated its US keyboard layout, Wine switched macOS's input source to U.S. to match. So Cave removes the locale variables before starting Wine (`src/runner.rs`), however Cave itself was started; a bottle's own variables (`cave set`) still apply, and Wine updates an existing bottle's locale and layout at its next start. Steam has its own language setting, written at install time (see [Steam](#steam)).
 
 ## Games and bottle state
 

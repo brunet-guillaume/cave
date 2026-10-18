@@ -19,7 +19,7 @@
   <img src="docs/screenshot.png" width="560" alt="Cave's main window: Steam games with their covers, and Windows applications">
 </p>
 
-Cave installs Steam and Windows programs on a Mac and shows them as a simple library of games and applications. Each program lives in its own *bottle*, an isolated Windows environment, and Cave picks sensible settings for it: there is nothing technical to configure.
+Cave installs Steam, the Epic Games Launcher and Windows programs on a Mac and shows them as a simple library of games and applications. Each program lives in its own *bottle*, an isolated Windows environment, and Cave picks sensible settings for it: there is nothing technical to configure.
 
 > [!NOTE]
 > Cave is a personal, non-commercial project, **not affiliated with CodeWeavers**. It builds Wine from the [CrossOver sources](https://www.codeweavers.com/crossover/source) that CodeWeavers publishes under the LGPL, and benefits directly from the large share of Wine's development they fund. [CrossOver](https://www.codeweavers.com/crossover) adds support, a per-application compatibility database and game-by-game fixes: if Cave is useful to you, please support their work.
@@ -49,7 +49,7 @@ softwareupdate --install-rosetta --agree-to-license
 2. Unzip it and move **Cave.app** to your Applications folder.
 3. Open Cave. It is not signed by Apple, so macOS blocks the first launch: go to **System Settings → Privacy & Security** and click **Open Anyway**.
 4. Cave downloads its runtime (about 280 MB) by itself from the same Releases page, and checks it. Offline, drop a downloaded `wine-cx-<version>.tar.xz` onto the window instead, or click **Choose File…**.
-5. Install Steam or an application.
+5. Install Steam, the Epic Games Launcher or an application.
 
 ## Usage
 
@@ -57,6 +57,7 @@ softwareupdate --install-rosetta --agree-to-license
 
 | To… | Do this |
 |---|---|
+| Install Steam or the Epic Games Launcher | **Install Steam** or **Install Epic Games**, in the header as long as they are not installed |
 | Install a program | **Install an Application…**, or drag its installer onto the window |
 | Install a plugin or a modding tool next to a program | Drag its installer onto that program's tile, or use **Install in This Bottle…** in the tile's menu |
 | Start a game or an application | **Play** or **Open**; while it runs, the button becomes **Quit** |
@@ -104,7 +105,7 @@ cargo tauri build                               # → target/release/bundle/maco
 
 ## How it works
 
-Cave is a Rust library shared by a command line and a [Tauri](https://tauri.app) interface. Its runtime, `wine-cx`, is Wine built from the CrossOver sources with mingw-w64 GCC, plus two small patches of ours, DXMT, D3DMetal, GStreamer and winetricks. New bottles are APFS clones of a template, applications are found through their Start Menu shortcuts, and a tiny shim fixes Steam's black window.
+Cave is a Rust library shared by a command line and a [Tauri](https://tauri.app) interface. Its runtime, `wine-cx`, is Wine built from the CrossOver sources with mingw-w64 GCC, plus two small patches of ours, DXMT, D3DMetal, GStreamer and winetricks. New bottles are APFS clones of a template, applications are found through their Start Menu shortcuts, a tiny shim fixes Steam's black window, and Epic games are read from the launcher's manifests and started through it.
 
 The details, from Steam's rendering to program names in the Dock, are in **[docs/how-it-works.md](docs/how-it-works.md)**.
 
