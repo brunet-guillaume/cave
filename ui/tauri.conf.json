@@ -37,6 +37,8 @@
       "icons/icon.icns"
     ],
     "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
       "files": {
         "Resources/fr.lproj/InfoPlist.strings": "fr.lproj/InfoPlist.strings"
       }

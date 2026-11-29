@@ -49,7 +49,7 @@ softwareupdate --install-rosetta --agree-to-license
 
 1. Download `Cave.zip` from the [Releases page](https://github.com/brunet-guillaume/cave/releases).
 2. Unzip it and move **Cave.app** to your Applications folder.
-3. Open Cave. It is not signed by Apple, so macOS blocks the first launch: go to **System Settings → Privacy & Security** and click **Open Anyway**.
+3. Open Cave. It is not signed by Apple, so macOS blocks the first launch: go to **System Settings → Privacy & Security** and click **Open Anyway**. If macOS says instead that Cave "is damaged and can't be opened" (Cave 0.5.1 and earlier), run `xattr -cr /Applications/Cave.app` in Terminal, then open it again.
 4. Cave downloads its runtime (about 280 MB) by itself from the same Releases page, and checks it. Offline, drop a downloaded `wine-cx-<version>.tar.xz` onto the window instead, or click **Choose File…**.
 5. Install Steam, the Epic Games Launcher or an application.
 
