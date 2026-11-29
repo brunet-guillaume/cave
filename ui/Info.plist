@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by Tauri into the generated Info.plist.
+
+  Games run by Wine are children of Cave, so macOS asks Cave for privacy
+  permissions. Without a usage description, the first microphone access
+  (voice chat: Portal 2 opens a DirectSound capture buffer at startup) makes
+  TCC abort the process; under Wine the game freezes instead of crashing.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Games launched by Cave may use the microphone, for example for voice chat.</string>
+</dict>
+</plist>

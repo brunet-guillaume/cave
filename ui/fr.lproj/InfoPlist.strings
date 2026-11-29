@@ -1,0 +1,2 @@
+/* French text of the macOS microphone permission prompt (see Info.plist). */
+"NSMicrophoneUsageDescription" = "Les jeux lancés par Cave peuvent utiliser le micro, par exemple pour le chat vocal.";

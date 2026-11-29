@@ -35,6 +35,11 @@
     "icon": [
       "icons/icon.png",
       "icons/icon.icns"
-    ]
+    ],
+    "macOS": {
+      "files": {
+        "Resources/fr.lproj/InfoPlist.strings": "fr.lproj/InfoPlist.strings"
+      }
+    }
   }
 }
